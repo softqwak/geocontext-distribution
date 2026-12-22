@@ -20,21 +20,22 @@
 
 `standard` и `standard-ai` рассчитаны на сценарий «получить простой архив, запустить один скрипт и пользоваться». Локальный Геоконтекст открывается по адресу `https://geo-alpha.localhost:9443`, локальный агент — по адресу `https://agent.geo-alpha.localhost:9443`. Оба адреса обслуживает один шлюз на `127.0.0.1:9443`; геоконтекст и агент работают в разных контейнерах, с разными томами и сетями.
 
-## Компактный набор «агент для друга» (один скрипт PowerShell)
+## Компактный набор локального агента (localagent, один скрипт PowerShell)
 
-Если другу нужен только собственный локальный агент для входа в общий кабинет `https://app.geocontext.ru` (без локального Геоконтекста и RAG), владелец собирает отдельный набор:
+Если нужен только локальный агент Cybercore для входа в `https://app.geocontext.ru` (без локального Геоконтекста и RAG), используется отдельный набор:
 
 ```text
-python scripts/friend_agent.py --slug ivan --name "Агент Ивана" \
-  --agent-image <образ агента с VIEWER-ASSERTION/2> --bundle-image
+python scripts/localagent.py --slug localagent --name "Локальный агент" \
+  --agent-image <образ агента с VIEWER-ASSERTION/2> --bundle-image \
+  --agent-host localagent.geo-alpha.localhost
 ```
 
-- `--slug` задаёт уникальный адрес `https://agent-<slug>.geo-alpha.localhost:9443` (адрес по умолчанию `agent.geo-alpha.localhost` занят агентом владельца и отклоняется).
-- `--bundle-image` упаковывает образ агента в архив (`docker save` + gzip); без флага друг должен иметь доступ к registry с этим образом. Образ Caddy тянется из публичного Docker Hub или берётся из локального кеша.
+- `--slug` задаёт короткое имя агента, `--agent-host` — уникальный HTTPS-адрес (по умолчанию `agent-<slug>.geo-alpha.localhost`; адрес `agent.geo-alpha.localhost` занят основным агентом узла).
+- `--bundle-image` упаковывает образ агента в архив (`docker save` + gzip); без флага нужен доступ к registry с этим образом. Образ Caddy тянется из публичного Docker Hub или берётся из локального кеша.
 - `--service-did` по умолчанию — DID узла `https://geocontext.ru/`; при смене ключа узла передайте актуальный DID.
-- Результат — `dist/geocontext-agent-<slug>.zip` и `.sha256` (с образом ~133 МБ, без образа — единицы килобайт). Готовый архив для одного друга хранится в репозитории: `dist/geocontext-agent-friend.zip` (через Git LFS) и `dist/geocontext-agent-friend.zip.sha256`.
+- Результат — `dist/geocontext-localagent.zip` и `.sha256` (с образом ~133 МБ, без образа — единицы килобайт). Готовый набор хранится в репозитории: `dist/geocontext-localagent.zip` (через Git LFS) и `dist/geocontext-localagent.zip.sha256`.
 
-На компьютере друга **Python не нужен**: достаточно Windows 10/11 x64, Docker Desktop с Linux-контейнерами и PowerShell. Друг распаковывает архив и запускает `start.cmd` (он вызывает `start.ps1` в обход политики выполнения; можно запустить и сам `start.ps1`). Скрипт:
+На компьютере пользователя **Python не нужен**: достаточно Windows 10/11 x64, Docker Desktop с Linux-контейнерами и PowerShell. Нужно распаковать архив и запустить `start.cmd` (он вызывает `start.ps1` в обход политики выполнения; можно запустить и сам `start.ps1`). Скрипт:
 
 1. загружает образ агента (из комплекта или registry) и образ Caddy;
 2. поднимает контейнеры `agent` и локальный HTTPS-шлюз Caddy на `127.0.0.1:9443` (если порт занят при первом запуске, автоматически выбирает свободный рядом и сохраняет его в `.local/port`; порт наружу не публикуется);
@@ -43,7 +44,7 @@ python scripts/friend_agent.py --slug ivan --name "Агент Ивана" \
 5. регистрирует `app.geocontext.ru` в доверенных сервисах входа агента через `/api/viewer/v2/clients`;
 6. печатает адрес, DID и пароль и сохраняет их в `.local/credentials.txt`.
 
-Друг передаёт владельцу только **адрес агента и DID**, после чего владелец на production-узле выполняет `python manage.py agent add "Имя" <адрес> <DID>` и `python manage.py up` (см. `geocontext/docs/production.md`). Пароль агента остаётся на компьютере друга. Повторный запуск `start.cmd` идемпотентен; данные и пароль сохраняются в `.local` и `data`. Вход по такой схеме работает в браузере на том же компьютере (`.localhost` резолвится в `127.0.0.1`); для входа с телефона нужен публичный HTTPS-origin агента.
+Для подключения к узлу передаются только **адрес агента и DID**, после чего владелец на production-узле выполняет `python manage.py agent add "Имя" <адрес> <DID>` и `python manage.py up` (см. `geocontext/docs/production.md`). Пароль агента остаётся на компьютере пользователя. Повторный запуск `start.cmd` идемпотентен; данные и пароль сохраняются в `.local` и `data`. Вход по такой схеме работает в браузере на том же компьютере (`.localhost` резолвится в `127.0.0.1`); для входа с телефона нужен публичный HTTPS-origin агента.
 
 ## Установка из проверенного архива
 
@@ -82,18 +83,18 @@ Basic поднимает кабинет, API и шлюз. Агент в комп
 
 Если `publicService` в архиве не был заполнен, владелец может добавить сервис вручную в UI агента (Профиль → «Доверенные сервисы входа») или указать DID сервиса при сборке архива. При смене IP адреса сервиса повторите подтверждение командой `python scripts/node.py register`.
 
-**Как владелец готовит архив для друга.** Убедитесь, что образ агента с поддержкой `VIEWER-ASSERTION/2` опубликован и закреплён по digest, а production-узел `app.geocontext.ru` обновлён. Затем в исходном дереве `geocontext-distribution`:
+**Как владелец готовит архив с локальным агентом.** Убедитесь, что образ агента с поддержкой `VIEWER-ASSERTION/2` опубликован и закреплён по digest, а production-узел `app.geocontext.ru` обновлён. Затем в исходном дереве `geocontext-distribution`:
 
 ```text
 python scripts/package.py --api ... --frontend ... --caddy ... --agent ghcr.io/.../cybercore-agent:vX.Y.Z@sha256:... --agent-host agent.geo-alpha.localhost --service-did did:cybercore:...
 ```
 
-Для `standard-ai` добавьте `--rag`, `--qdrant`, `--embedding`, `--reranker`. DID сервиса виден на витрине production-узла (`https://geocontext.ru/`) или в журнале/настройках узла; он создаётся из тома `keys` и сохраняется при обновлении. В архиве `dist/geocontext-0.3.0-alpha.1.zip` и `.sha256`. Передайте другу архив и контрольную сумму по доверенному каналу.
+Для `standard-ai` добавьте `--rag`, `--qdrant`, `--embedding`, `--reranker`. DID сервиса виден на витрине production-узла (`https://geocontext.ru/`) или в журнале/настройках узла; он создаётся из тома `keys` и сохраняется при обновлении. В архиве `dist/geocontext-0.3.0-alpha.1.zip` и `.sha256`. Передайте архив и контрольную сумму по доверенному каналу.
 
-**Как владелец добавляет друга на production-узел.** В `geocontext/deploy/production`:
+**Как владелец подключает локального агента к production-узлу.** В `geocontext/deploy/production`:
 
 ```text
-python manage.py agent add "Имя друга" https://agent.geo-alpha.localhost:9443 did:cybercore:...
+python manage.py agent add "Локальный агент" https://agent.geo-alpha.localhost:9443 did:cybercore:...
 python manage.py up
 ```
 

@@ -1,16 +1,16 @@
-"""Сборка компактного набора «агент для друга».
+"""Сборка компактного набора локального агента (localagent).
 
 Набор кладёт рядом только агент и локальный HTTPS-шлюз Caddy (без локального
 Геоконтекста), создаёт отдельный origin ``https://agent-<slug>.geo-alpha.localhost:9443``
-и одной командой разворачивает агента на компьютере друга.
+и одной командой разворачивает локального агента на компьютере.
 
-Запуск у владельца:
+Запуск:
 
-    python scripts/friend_agent.py --slug ivan --name "Агент Ивана" \
+    python scripts/localagent.py --slug localagent --name "Локальный агент" \
         --agent-image <образ> [--bundle-image] [--service-did did:cybercore:...]
 
-Друг распаковывает архив и запускает ``start.cmd``. Скрипт не требует Python на
-компьютере друга: нужны Docker Desktop с Linux-контейнерами и Windows PowerShell.
+Пользователь распаковывает архив и запускает ``start.cmd``. Скрипт не требует Python:
+нужны Docker Desktop с Linux-контейнерами и Windows PowerShell.
 """
 import argparse
 import gzip
@@ -89,7 +89,7 @@ def build_manifest(name, slug, agent_image, caddy_image=DEFAULT_CADDY_IMAGE,
     }
 
 
-COMPOSE = """name: geocontext-friend-agent
+COMPOSE = """name: geocontext-localagent
 x-logs: &logs
   driver: json-file
   options: {max-size: "10m", max-file: "3"}
@@ -175,7 +175,7 @@ START_PS1 = r"""$ErrorActionPreference = 'Continue'
 
 $kitDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $kitDir
-$Project = 'geocontext-friend-agent'
+$Project = 'geocontext-localagent'
 
 function Show-Step([string]$Text) {
     Write-Host ""
@@ -286,7 +286,7 @@ try {
         if (-not (Test-PortFree $port)) {
             $busyPort = $port
             $port = Find-FreePort ($port + 1)
-            Write-Host ("Порт $busyPort занят другой программой, выбран свободный порт $port.") -ForegroundColor Yellow
+            Write-Host ("Порт $busyPort занят сторонней программой, выбран свободный порт $port.") -ForegroundColor Yellow
             $origin = "https://${hostName}:${port}"
             $env:AGENT_ORIGIN = $origin
             $env:AGENT_PORT = [string]$port
@@ -341,7 +341,7 @@ try {
             continue
         }
         if ($portBusy) {
-            throw "Порт $port уже занят другой программой. Закройте её и запустите start.cmd ещё раз. После выдачи учётных данных порт менять нельзя без повторного добавления агента владельцем."
+            throw "Порт $port уже занят сторонней программой. Закройте её и запустите start.cmd ещё раз. После выдачи учётных данных порт менять нельзя без повторного добавления агента владельцем."
         }
         throw 'docker compose up завершился с ошибкой. Смотрите сообщение выше.'
     }
@@ -355,7 +355,7 @@ try {
         if ($LASTEXITCODE -eq 0 -and (Test-Path $rootCert)) { $gotRoot = $true; break }
         Start-Sleep -Seconds 1
     }
-    if (-not $gotRoot) { throw 'Шлюз не создал корневой сертификат. Проверьте: docker compose -p geocontext-friend-agent logs gateway' }
+    if (-not $gotRoot) { throw 'Шлюз не создал корневой сертификат. Проверьте: docker compose -p geocontext-localagent logs gateway' }
 
     if ($env:OS -eq 'Windows_NT') {
         $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($rootCert)
@@ -383,7 +383,7 @@ try {
         Start-Sleep -Seconds 1
     }
     if (-not $health) {
-        throw 'Агент не ответил на /health. Посмотрите логи: docker compose -p geocontext-friend-agent logs agent gateway'
+        throw 'Агент не ответил на /health. Посмотрите логи: docker compose -p geocontext-localagent logs agent gateway'
     }
     if (-not ($health.viewerAssertionVersions -contains '2')) {
         throw 'Образ агента не поддерживает VIEWER-ASSERTION/2. Нужен образ с поддержкой протокола /2.'
@@ -461,7 +461,7 @@ try {
     $lines += '   выберите своего агента, введите DID и пароль и нажмите «Разрешить».'
     $lines += ''
     $lines += 'Повторный запуск: start.cmd'
-    $lines += 'Остановка: docker compose -p geocontext-friend-agent stop'
+    $lines += 'Остановка: docker compose -p geocontext-localagent stop'
     $credText = ($lines -join "`r`n") + "`r`n"
     [System.IO.File]::WriteAllText((Join-Path $localDir 'credentials.txt'), $credText, $utf8)
 
@@ -514,7 +514,7 @@ README = """Геоконтекст: локальный агент Cybercore дл
    выберите своего агента, введите DID и пароль и нажмите «Разрешить».
 
 Повторный запуск: start.cmd (данные и пароль сохраняются в .local и data).
-Остановка: docker compose -p geocontext-friend-agent stop
+Остановка: docker compose -p geocontext-localagent stop
 Удаление: сначала сохраните .local и data, затем удалите папку.
 """
 
@@ -569,13 +569,13 @@ def build_kit(*, slug, name, agent_image, caddy_image=DEFAULT_CADDY_IMAGE,
         raise ValueError(f"образ агента не найден локально для упаковки: {agent_image}")
     manifest = build_manifest(name, slug, agent_image, caddy_image, service_did,
                               agent_host, port, bundled_agent_image=bundle_image)
-    folder = f"geocontext-agent-{slug}"
+    folder = "geocontext-localagent"
     if output is None:
         output_path = ROOT / "dist" / f"{folder}.zip"
     else:
         output_path = Path(output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    temp_dir = Path(tempfile.mkdtemp(prefix="geocontext-agent-"))
+    temp_dir = Path(tempfile.mkdtemp(prefix="geocontext-localagent-"))
     try:
         image_tar = None
         if bundle_image:
@@ -600,9 +600,9 @@ def build_kit(*, slug, name, agent_image, caddy_image=DEFAULT_CADDY_IMAGE,
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Собрать набор локального агента для друга")
-    parser.add_argument("--slug", required=True, help="короткое имя для адреса: agent-<slug>.geo-alpha.localhost")
-    parser.add_argument("--name", default="Агент друга", help="отображаемое имя агента")
+    parser = argparse.ArgumentParser(description="Собрать набор локального агента")
+    parser.add_argument("--slug", default="localagent", help="короткое имя для адреса: agent-<slug>.geo-alpha.localhost")
+    parser.add_argument("--name", default="Локальный агент", help="отображаемое имя агента")
     parser.add_argument("--agent-image", default=None, help="образ агента (по умолчанию из manifest.json)")
     parser.add_argument("--caddy-image", default=DEFAULT_CADDY_IMAGE)
     parser.add_argument("--service-did", default=DEFAULT_SERVICE_DID)

@@ -7,5 +7,5 @@
 *.log
 __pycache__/
 dist/*
-!dist/geocontext-agent-friend.zip
-!dist/geocontext-agent-friend.zip.sha256
+!dist/geocontext-localagent.zip
+!dist/geocontext-localagent.zip.sha256
