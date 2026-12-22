@@ -10,6 +10,8 @@ on:
       caddy: {required: true, type: string}
       rag: {required: false, type: string}
       qdrant: {required: false, type: string}
+      embedding: {required: false, type: string}
+      reranker: {required: false, type: string}
 permissions:
   contents: read
 jobs:
@@ -28,12 +30,15 @@ jobs:
           CADDY: ${{ inputs.caddy }}
           RAG: ${{ inputs.rag }}
           QDRANT: ${{ inputs.qdrant }}
+          EMBEDDING: ${{ inputs.embedding }}
+          RERANKER: ${{ inputs.reranker }}
         run: |
-          python3 scripts/package.py --api "$API" --frontend "$FRONTEND" --caddy "$CADDY" --rag "$RAG" --qdrant "$QDRANT"
-          for image in "$API" "$FRONTEND" "$CADDY" "$RAG" "$QDRANT"; do
+          python3 scripts/package.py --api "$API" --frontend "$FRONTEND" --caddy "$CADDY" \
+            --rag "$RAG" --qdrant "$QDRANT" --embedding "$EMBEDDING" --reranker "$RERANKER"
+          for image in "$API" "$FRONTEND" "$CADDY" "$RAG" "$QDRANT" "$EMBEDDING" "$RERANKER"; do
             if [ -n "$image" ]; then docker pull --platform linux/amd64 "$image"; fi
           done
-          for image in "$API" "$FRONTEND" "$RAG"; do
+          for image in "$API" "$FRONTEND" "$RAG" "$EMBEDDING" "$RERANKER"; do
             if [ -z "$image" ]; then continue; fi
             tag=${image%@*}
             revision=$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image")
@@ -42,6 +47,7 @@ jobs:
           done
           docker run --rm --network none -v "$PWD/gateway:/check:ro" "$CADDY" caddy validate --config /check/Caddyfile
           docker run --rm --network none -v "$PWD/rag:/check:ro" "$CADDY" caddy validate --config /check/relay.Caddyfile --adapter caddyfile
+          docker run --rm --network none -v "$PWD/rag:/check:ro" "$CADDY" caddy validate --config /check/relay.minimal-ai.Caddyfile --adapter caddyfile
       - name: Test clean Basic installation and frontend rollback
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         env:

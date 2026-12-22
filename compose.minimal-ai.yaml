@@ -1,0 +1,37 @@
+x-logs: &logs
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+x-model-health: &model-health
+  test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+  interval: 10s
+  timeout: 4s
+  start_period: 60s
+  retries: 12
+services:
+  rag:
+    entrypoint: ["dotnet", "GeoContext.Rag.dll", "--config", "/etc/geocontext-rag/config.minimal-ai.json"]
+    volumes:
+      - ./rag/config.minimal-ai.json:/etc/geocontext-rag/config.minimal-ai.json:ro
+    depends_on:
+      qdrant: {condition: service_started}
+      rag-relay: {condition: service_started}
+      embedding: {condition: service_healthy}
+      reranker: {condition: service_healthy}
+  rag-relay:
+    command: ["caddy", "run", "--config", "/etc/caddy/relay.minimal-ai.Caddyfile", "--adapter", "caddyfile"]
+    environment:
+      OPENAI_UPSTREAM: "${OPENAI_UPSTREAM:-api.openai.com}"
+    volumes:
+      - ./rag/relay.minimal-ai.Caddyfile:/etc/caddy/relay.minimal-ai.Caddyfile:ro
+  embedding:
+    image: ${EMBEDDING_IMAGE:?missing EMBEDDING_IMAGE}
+    logging: *logs
+    restart: unless-stopped
+    networks: [rag]
+    healthcheck: *model-health
+  reranker:
+    image: ${RERANKER_IMAGE:?missing RERANKER_IMAGE}
+    logging: *logs
+    restart: unless-stopped
+    networks: [rag]
+    healthcheck: *model-health

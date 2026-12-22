@@ -1,0 +1,21 @@
+{
+    admin off
+    auto_https off
+    log {
+        level ERROR
+    }
+}
+
+# Узкий выход к внешнему OpenAI-совместимому API для minimal-ai.
+# Модели эмбеддингов и реранкера работают внутри сети rag и relay не нужны.
+:11435 {
+    @allowed path /v1/chat/completions /v1/models
+    handle @allowed {
+        reverse_proxy https://{$OPENAI_UPSTREAM:api.openai.com} {
+            header_up Host {$OPENAI_UPSTREAM:api.openai.com}
+        }
+    }
+    handle {
+        respond 404
+    }
+}

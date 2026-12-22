@@ -20,11 +20,13 @@ def image(name, char="a"):
 class ReleaseTests(unittest.TestCase):
     def setUp(self):
         self.state = json.loads(node.MANIFEST.read_text(encoding="utf-8"))
-        self.state.update(ai=False, images={k: image(k) for k in node.BASIC + node.AI})
+        self.state.update(ai=False, minimalAi=False,
+                          images={k: image(k) for k in node.BASIC + node.AI + node.MODELS})
 
     def test_isolated_profiles(self):
-        for ai in (False, True):
-            model = json.loads(node.compose(dict(self.state, ai=ai), "config", "--format", "json", capture=True))
+        for ai, minimal_ai in ((False, False), (True, False), (True, True)):
+            model = json.loads(node.compose(dict(self.state, ai=ai, minimalAi=minimal_ai),
+                                            "config", "--format", "json", capture=True))
             services = model["services"]
             expected = {"frontend", "gateway", "geocontext"}
             if ai:
@@ -34,6 +36,13 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual({"rag"}, set(services["qdrant"]["networks"]))
                 self.assertEqual({"rag", "rag-egress"}, set(services["rag-relay"]["networks"]))
                 self.assertTrue(next(v for v in services["rag"]["volumes"] if v["target"] == "/originals")["read_only"])
+            if minimal_ai:
+                expected.update(["embedding", "reranker"])
+                self.assertEqual({"rag"}, set(services["embedding"]["networks"]))
+                self.assertEqual({"rag"}, set(services["reranker"]["networks"]))
+                self.assertIn("/etc/geocontext-rag/config.minimal-ai.json", services["rag"]["entrypoint"])
+                self.assertIn("/etc/caddy/relay.minimal-ai.Caddyfile", services["rag-relay"]["command"])
+                self.assertEqual({"rag", "rag-egress"}, set(services["rag-relay"]["networks"]))
             self.assertEqual(expected, set(services))
             self.assertEqual(str(ai).lower(), services["geocontext"]["environment"]["Rag__Enabled"])
             self.assertFalse(any(key.startswith("LocalAgents") for key in services["geocontext"]["environment"]))
@@ -58,6 +67,34 @@ class ReleaseTests(unittest.TestCase):
         self.state["images"]["api"] = "example.org/api:latest"
         with self.assertRaises(ValueError):
             node.validate(self.state, False)
+        self.state["images"] = {k: image(k) for k in node.BASIC + node.AI + node.MODELS}
+        with self.assertRaises(ValueError):
+            node.validate(dict(self.state, images={k: v for k, v in self.state["images"].items()
+                                                   if k != "embedding"}), True, True)
+        with self.assertRaises(ValueError):
+            node.validate(self.state, False, True)
+        broken = dict(self.state, images=dict(self.state["images"], embedding=image("embedding", "b")))
+        with self.assertRaises(ValueError):
+            node.validate(broken, True, True)
+        same = json.loads(json.dumps(self.state))
+        same["models"] = {"embedding": {"id": "bge-m3", "sha256": "bad"}, "reranker": {"id": "x", "sha256": "a" * 64}}
+        with self.assertRaises(ValueError):
+            node.validate(same, True, True)
+
+    def test_minimal_ai_install_uses_model_images_and_secret(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            manifest = root / "manifest.json"
+            manifest.write_text(json.dumps(self.state), encoding="utf-8")
+            with patch.object(node, "MANIFEST", manifest), patch.object(node, "LOCAL", root / ".local"), \
+                    patch.object(subprocess, "check_output", return_value=""), \
+                    patch.object(node, "compose") as compose:
+                node.install(True, True)
+                state = json.loads((node.LOCAL / "state.json").read_text(encoding="utf-8"))
+                self.assertTrue(state["ai"])
+                self.assertTrue(state["minimalAi"])
+                self.assertEqual(64, len((node.LOCAL / "rag_scope_secret").read_bytes()))
+                self.assertTrue(all(call.args[0].get("minimalAi") for call in compose.call_args_list))
 
     def test_install_refuses_existing_volumes(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -118,12 +155,16 @@ class ReleaseTests(unittest.TestCase):
             with patch.object(package, "ROOT", root), patch.object(node, "ROOT", root), \
                     patch.object(package, "MANIFEST", root / "manifest.json"):
                 package.MANIFEST.write_text(node.MANIFEST.read_text(encoding="utf-8"), encoding="utf-8")
-                for names in [node.BASIC, node.BASIC + node.AI]:
+                for names in [node.BASIC, node.BASIC + node.AI, node.BASIC + node.AI + node.MODELS]:
                     archive = package.package({k: image(k) for k in names})
                     with ZipFile(archive) as bundle:
                         self.assertFalse(any(".local" in n for n in bundle.namelist()))
                         self.assertTrue(set(package.FILES).issubset(bundle.namelist()))
-                        node.validate(json.loads(bundle.read("manifest.json")), "rag" in names)
+                        node.validate(json.loads(bundle.read("manifest.json")), "rag" in names, "embedding" in names)
+                        versions = bundle.read(f"releases/{node.RELEASE}/versions.env").decode("utf-8")
+                        if "embedding" in names:
+                            self.assertIn("EMBEDDING_IMAGE=", versions)
+                            self.assertIn("RERANKER_IMAGE=", versions)
 
     @patch.object(node, "save")
     @patch.object(node, "compose", return_value="api-container")

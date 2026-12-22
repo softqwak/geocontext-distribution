@@ -31,6 +31,10 @@ services:
     image: ${CADDY_IMAGE:?missing CADDY_IMAGE}
     logging: *logs
     command: ["caddy", "run", "--config", "/etc/caddy/relay.Caddyfile", "--adapter", "caddyfile"]
+    environment:
+      OLLAMA_UPSTREAM: "${OLLAMA_UPSTREAM:-host.docker.internal:11434}"
+      RERANKER_UPSTREAM: "${RERANKER_UPSTREAM:-host.docker.internal:8081}"
+      OPENAI_UPSTREAM: "${OPENAI_UPSTREAM:-api.openai.com}"
     volumes:
       - ./rag/relay.Caddyfile:/etc/caddy/relay.Caddyfile:ro
     networks: [rag, rag-egress]

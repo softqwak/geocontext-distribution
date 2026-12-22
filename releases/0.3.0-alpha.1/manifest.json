@@ -20,16 +20,33 @@
   "index": {
     "version": "v1",
     "embedding": "bge-m3",
-    "revision": null,
+    "revision": "Q8_0",
     "dimensions": 1024,
     "chunkTokens": 450,
     "overlapPercent": 12
+  },
+  "models": {
+    "embedding": {
+      "id": "bge-m3",
+      "revision": "Q8_0",
+      "sha256": "950f4a8e5e19477a6d3c26d2f162233c20002c601f75e4b002e3239997821167",
+      "sizeBytes": 634553760,
+      "dimensions": 1024
+    },
+    "reranker": {
+      "id": "bge-reranker-v2-m3",
+      "revision": "Q8_0",
+      "sha256": "a43c7c9b11a4c1517e5bf95151960e1621d1b72f7a493364b01e386cf1aaa1d3",
+      "sizeBytes": 635676416
+    }
   },
   "images": {
     "api": null,
     "frontend": null,
     "caddy": null,
     "rag": null,
-    "qdrant": null
+    "qdrant": null,
+    "embedding": null,
+    "reranker": null
   }
 }
