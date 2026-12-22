@@ -1,0 +1,52 @@
+x-logs: &logs
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+services:
+  geocontext:
+    environment:
+      # Локальный кабинет показывает собственного агента в списке входа.
+      LocalAgents__0__Name: "Мой агент"
+      LocalAgents__0__Url: "https://${AGENT_HOST:-agent.geo-alpha.localhost}:9443"
+  agent:
+    image: ${AGENT_IMAGE:?missing AGENT_IMAGE}
+    logging: *logs
+    restart: unless-stopped
+    # Агент работает отдельным контейнером, со своей SQLite и своим адресом у шлюза.
+    # Сеть не internal: агенту нужен DNS для проверки callback-хоста (app.geocontext.ru),
+    # а также исходящие запросы его обычных функций.
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+      BaseUrl: "https://${AGENT_HOST:-agent.geo-alpha.localhost}:9443"
+      CYBERCORE_DB_PATH: /app/data/cybercore_agent.db
+      CYBERCORE_FILES_ROOT: /app/data
+      CYBERCORE_AGENT_NAME: "${AGENT_NAME:-Мой агент}"
+      CYBERCORE_AGENT_TYPE: person
+      CYBERCORE_AGENT_PASSWORD: "${AGENT_PASSWORD:?missing AGENT_PASSWORD}"
+      ViewerV2__Enabled: "true"
+      # Локальный кабинет в режиме LocalTest входит через /1; для публичного app.geocontext.ru
+      # используется только /2, зарегистрированный в реестре доверенных сервисов агента.
+      ViewerV2__AllowLegacyV1: "true"
+      ViewerV2__AllowedOrigins: "https://${AGENT_HOST:-agent.geo-alpha.localhost}:9443"
+    volumes:
+      - agent-data:/app/data
+    networks: [agent]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 4s
+      start_period: 30s
+      retries: 12
+  gateway:
+    environment:
+      AGENT_HOST: "${AGENT_HOST:-agent.geo-alpha.localhost}"
+    depends_on:
+      agent: {condition: service_healthy}
+    volumes:
+      - ./gateway/Caddyfile.standard:/etc/caddy/Caddyfile:ro
+    networks: [edge, app, agent]
+networks:
+  agent: {}
+volumes:
+  agent-data:

@@ -10,7 +10,10 @@
       "rag"
     ],
     "rag": "v1",
-    "login": "VIEWER-ASSERTION/1"
+    "login": [
+      "VIEWER-ASSERTION/1",
+      "VIEWER-ASSERTION/2"
+    ]
   },
   "database": {
     "from": "empty",
@@ -40,6 +43,14 @@
       "sizeBytes": 635676416
     }
   },
+  "agentHost": "agent.geo-alpha.localhost",
+  "publicService": {
+    "name": "Геоконтекст",
+    "origin": "https://app.geocontext.ru",
+    "callbackUrl": "https://app.geocontext.ru/auth/callback",
+    "exchangePath": "/api/geocontext/viewer/session",
+    "did": null
+  },
   "images": {
     "api": null,
     "frontend": null,
@@ -47,6 +58,7 @@
     "rag": null,
     "qdrant": null,
     "embedding": null,
-    "reranker": null
+    "reranker": null,
+    "agent": null
   }
 }

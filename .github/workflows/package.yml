@@ -12,6 +12,9 @@ on:
       qdrant: {required: false, type: string}
       embedding: {required: false, type: string}
       reranker: {required: false, type: string}
+      agent: {required: false, type: string}
+      agent_host: {required: false, type: string}
+      service_did: {required: false, type: string}
 permissions:
   contents: read
 jobs:
@@ -32,10 +35,14 @@ jobs:
           QDRANT: ${{ inputs.qdrant }}
           EMBEDDING: ${{ inputs.embedding }}
           RERANKER: ${{ inputs.reranker }}
+          AGENT: ${{ inputs.agent }}
+          AGENT_HOST: ${{ inputs.agent_host }}
+          SERVICE_DID: ${{ inputs.service_did }}
         run: |
           python3 scripts/package.py --api "$API" --frontend "$FRONTEND" --caddy "$CADDY" \
-            --rag "$RAG" --qdrant "$QDRANT" --embedding "$EMBEDDING" --reranker "$RERANKER"
-          for image in "$API" "$FRONTEND" "$CADDY" "$RAG" "$QDRANT" "$EMBEDDING" "$RERANKER"; do
+            --rag "$RAG" --qdrant "$QDRANT" --embedding "$EMBEDDING" --reranker "$RERANKER" \
+            --agent "$AGENT" --agent-host "$AGENT_HOST" --service-did "$SERVICE_DID"
+          for image in "$API" "$FRONTEND" "$CADDY" "$RAG" "$QDRANT" "$EMBEDDING" "$RERANKER" "$AGENT"; do
             if [ -n "$image" ]; then docker pull --platform linux/amd64 "$image"; fi
           done
           for image in "$API" "$FRONTEND" "$RAG" "$EMBEDDING" "$RERANKER"; do
@@ -45,7 +52,9 @@ jobs:
             version=$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$image")
             test "${tag##*:}" = "$version-$revision"
           done
-          docker run --rm --network none -v "$PWD/gateway:/check:ro" "$CADDY" caddy validate --config /check/Caddyfile
+          if [ -n "$AGENT" ]; then docker image inspect "$AGENT" >/dev/null; fi
+          docker run --rm --network none -v "$PWD/gateway:/check:ro" -e AGENT_HOST="${AGENT_HOST:-agent.geo-alpha.localhost}" "$CADDY" caddy validate --config /check/Caddyfile
+          docker run --rm --network none -v "$PWD/gateway:/check:ro" -e AGENT_HOST="${AGENT_HOST:-agent.geo-alpha.localhost}" "$CADDY" caddy validate --config /check/Caddyfile.standard --adapter caddyfile
           docker run --rm --network none -v "$PWD/rag:/check:ro" "$CADDY" caddy validate --config /check/relay.Caddyfile --adapter caddyfile
           docker run --rm --network none -v "$PWD/rag:/check:ro" "$CADDY" caddy validate --config /check/relay.minimal-ai.Caddyfile --adapter caddyfile
       - name: Test clean Basic installation and frontend rollback
