@@ -1,0 +1,32 @@
+{
+    admin off
+    auto_https off
+    log {
+        level ERROR
+    }
+}
+
+# Узкий relay между внутренней сетью RAG и нативными Ollama/реранкером на хосте.
+# Разрешены только фиксированные пути; порты наружу не публикуются.
+:11434 {
+    @allowed path /api/embed /api/chat /api/tags
+    handle @allowed {
+        # Ollama отклоняет чужие значения Host (403), поэтому подставляем loopback-адрес.
+        reverse_proxy {$OLLAMA_UPSTREAM:host.docker.internal:11434} {
+            header_up Host 127.0.0.1:11434
+        }
+    }
+    handle {
+        respond 404
+    }
+}
+
+:8081 {
+    @allowed path /rerank /v1/rerank /health
+    handle @allowed {
+        reverse_proxy {$RERANKER_UPSTREAM:host.docker.internal:8081}
+    }
+    handle {
+        respond 404
+    }
+}

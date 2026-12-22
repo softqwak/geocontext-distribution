@@ -1,0 +1,36 @@
+{
+  "release": "0.3.0-alpha.1",
+  "platform": "linux/amd64",
+  "previous": null,
+  "contracts": {
+    "api": [
+      "v1/session",
+      "v2",
+      "documents",
+      "rag"
+    ],
+    "rag": "v1",
+    "agent": "CyberCore v1"
+  },
+  "database": {
+    "from": "empty",
+    "to": 5,
+    "downgrade": false
+  },
+  "index": {
+    "version": "v1",
+    "embedding": "bge-m3",
+    "revision": null,
+    "dimensions": 1024,
+    "chunkTokens": 450,
+    "overlapPercent": 12
+  },
+  "images": {
+    "api": null,
+    "frontend": null,
+    "agent": null,
+    "caddy": null,
+    "rag": null,
+    "qdrant": null
+  }
+}

@@ -1,0 +1,90 @@
+name: geocontext-alpha
+x-logs: &logs
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+x-health: &health
+  test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8080; printf 'GET /health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; head -1 <&3 | grep ' 200 '"]
+  interval: 10s
+  timeout: 4s
+  start_period: 30s
+services:
+  geocontext:
+    image: ${API_IMAGE:?missing API_IMAGE}
+    logging: *logs
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+      AllowedHosts: "geo-alpha.localhost;localhost"
+      LocalOrigin: https://geo-alpha.localhost:9443
+      LocalAgents__0__Name: Мой агент
+      LocalAgents__0__Url: https://agent-alpha.localhost:9443
+      Rag__Enabled: "false"
+    volumes:
+      - database:/data
+      - keys:/keys
+      - audit:/audit
+    networks: [app]
+    healthcheck: *health
+  frontend:
+    image: ${FRONTEND_IMAGE:?missing FRONTEND_IMAGE}
+    logging: *logs
+    networks: [app]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+  agent:
+    image: ${AGENT_IMAGE:?missing AGENT_IMAGE}
+    logging: *logs
+    entrypoint:
+      - sh
+      - -ec
+      - 'export CYBERCORE_AGENT_PASSWORD="$$(cat /run/secrets/password)"; exec dotnet CyberCore.API.dll'
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+      BaseUrl: https://agent-alpha.localhost:9443
+      CYBERCORE_DB_PATH: /app/data/agent.db
+      CYBERCORE_AGENT_NAME: Owner
+      CYBERCORE_AGENT_TYPE: person
+      CYBERCORE_ENABLE_TEST_API: "false"
+      Logging__LogLevel__Default: Warning
+    volumes:
+      - identity:/app/data
+    secrets: [password]
+    networks: [identity]
+    healthcheck: *health
+  gateway:
+    image: ${CADDY_IMAGE:?missing CADDY_IMAGE}
+    logging: *logs
+    ports: ["127.0.0.1:9443:9443"]
+    networks: [edge, app, identity]
+    depends_on:
+      geocontext: {condition: service_healthy}
+      frontend: {condition: service_healthy}
+      agent: {condition: service_healthy}
+    volumes:
+      - ./gateway/Caddyfile:/etc/caddy/Caddyfile:ro
+      - tls:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:2019/config/apps/http/servers/"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+secrets:
+  password:
+    file: ./.local/password
+networks:
+  edge: {}
+  app: {internal: true}
+  identity: {internal: true}
+volumes:
+  database:
+  keys:
+  audit:
+  identity:
+  tls:

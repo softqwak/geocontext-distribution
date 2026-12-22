@@ -1,0 +1,120 @@
+{
+    auto_https disable_redirects
+    log {
+        level ERROR
+    }
+    servers {
+        timeouts {
+            read_body 60s
+            read_header 10s
+            idle 2m
+        }
+    }
+}
+
+# Общие защитные заголовки и очистка входящих X-Forwarded-*; X-Request-ID задаёт шлюз.
+(edge) {
+    header {
+        -Server
+        -X-Powered-By
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy no-referrer
+        X-Request-ID {http.request.uuid}
+    }
+}
+
+(upstream) {
+    header_up -Forwarded
+    header_up -X-Forwarded-For
+    header_up -X-Forwarded-Host
+    header_up -X-Forwarded-Proto
+    header_up X-Forwarded-Proto https
+    header_up X-Request-ID {http.request.uuid}
+    header_down X-Request-ID {http.request.uuid}
+}
+
+(app) {
+    route {
+        # Загрузка документов: отдельный лимит тела, остальные API — 16 КиБ.
+        @documents path /api/documents /api/documents/*
+        handle @documents {
+            request_body {
+                max_size 26MB
+            }
+            reverse_proxy geocontext:8080 {
+                import upstream
+                transport http {
+                    read_timeout 60s
+                    response_header_timeout 60s
+                }
+            }
+        }
+        # Отчёт по версии документа: генерация до ответа, длинный таймаут и увеличенное тело.
+        @rag_document_runs path /api/rag/document-runs
+        handle @rag_document_runs {
+            request_body {
+                max_size 64KB
+            }
+            reverse_proxy geocontext:8080 {
+                import upstream
+                transport http {
+                    read_timeout 180s
+                    write_timeout 180s
+                    response_header_timeout 180s
+                }
+            }
+        }
+        # Потоковый RAG-ответ: без буферизации и с увеличенным таймаутом чтения.
+        @rag_runs path /api/rag/runs
+        handle @rag_runs {
+            reverse_proxy geocontext:8080 {
+                import upstream
+                flush_interval -1
+                transport http {
+                    read_timeout 180s
+                    write_timeout 180s
+                    response_header_timeout 180s
+                }
+            }
+        }
+        @api path /api/* /health /auth/start
+        handle @api {
+            request_body {
+                max_size 16KB
+            }
+            reverse_proxy geocontext:8080 {
+                import upstream
+                transport http {
+                    read_timeout 60s
+                    response_header_timeout 60s
+                }
+            }
+        }
+        # Production-сборка кабинета; API обслуживает geocontext.
+        handle {
+            reverse_proxy frontend:8080 {
+                import upstream
+                transport http {
+                    read_timeout 60s
+                    response_header_timeout 60s
+                }
+            }
+        }
+    }
+}
+
+https://geo-alpha.localhost:9443 {
+    tls internal
+    import edge
+    import app
+}
+
+https://agent-alpha.localhost:9443 {
+    tls internal
+    import edge
+    reverse_proxy agent:8080 {
+        import upstream
+    }
+}

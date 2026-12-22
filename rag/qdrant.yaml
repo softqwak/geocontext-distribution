@@ -1,0 +1,51 @@
+log_level: INFO
+logger:
+  format: text
+
+storage:
+  storage_path: ./storage
+  snapshots_path: ./snapshots
+  snapshots_config:
+    snapshots_storage: local
+  on_disk_payload: true
+  wal:
+    wal_capacity_mb: 32
+    wal_segments_ahead: 0
+    wal_retain_closed: 1
+
+  performance:
+    max_search_threads: 4
+    optimizer_cpu_budget: 2
+
+  optimizers:
+    deleted_threshold: 0.2
+    vacuum_min_vector_number: 1000
+    default_segment_number: 2
+    indexing_threshold_kb: 10000
+    flush_interval_sec: 5
+    max_optimization_threads: 2
+
+  hnsw_index:
+    m: 16
+    ef_construct: 100
+    full_scan_threshold_kb: 10000
+    max_indexing_threads: 2
+    on_disk: false
+
+  collection:
+    replication_factor: 1
+    write_consistency_factor: 1
+
+service:
+  host: 0.0.0.0
+  http_port: 6333
+  grpc_port: 6334
+  max_request_size_mb: 32
+  max_workers: 4
+  enable_cors: false
+  enable_tls: false
+
+cluster:
+  enabled: false
+
+telemetry_disabled: true

@@ -1,0 +1,9 @@
+.local/
+.env
+*.env
+*.crt
+*.key
+*.db*
+*.log
+__pycache__/
+dist/

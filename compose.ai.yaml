@@ -1,0 +1,56 @@
+x-rag-health: &rag-health
+  test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8000; printf 'GET /v1/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; head -1 <&3 | grep ' 200 '"]
+  interval: 10s
+  timeout: 4s
+  start_period: 30s
+services:
+  geocontext:
+    environment:
+      Rag__Enabled: "true"
+      Rag__BaseUrl: http://rag:8000
+      Rag__SecretFile: /run/secrets/rag_scope_secret
+    secrets: [rag_scope_secret]
+    networks: [app, rag]
+  rag:
+    image: ${RAG_IMAGE:?missing RAG_IMAGE}
+    logging: &logs
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      Logging__LogLevel__Default: Warning
+    volumes:
+      - database:/originals:ro
+      - rag-data:/var/lib/geocontext-rag
+      - ./rag/config.json:/etc/geocontext-rag/config.json:ro
+    secrets: [rag_scope_secret]
+    networks: [rag]
+    depends_on: [qdrant, rag-relay]
+    healthcheck: *rag-health
+  rag-relay:
+    image: ${CADDY_IMAGE:?missing CADDY_IMAGE}
+    logging: *logs
+    command: ["caddy", "run", "--config", "/etc/caddy/relay.Caddyfile", "--adapter", "caddyfile"]
+    volumes:
+      - ./rag/relay.Caddyfile:/etc/caddy/relay.Caddyfile:ro
+    networks: [rag, rag-egress]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+  qdrant:
+    image: ${QDRANT_IMAGE:?missing QDRANT_IMAGE}
+    logging: *logs
+    mem_limit: 3g
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    volumes:
+      - vectors:/qdrant/storage
+      - ./rag/qdrant.yaml:/qdrant/config/production.yaml:ro
+    networks: [rag]
+secrets:
+  rag_scope_secret:
+    file: ./.local/rag_scope_secret
+networks:
+  rag: {internal: true}
+  rag-egress: {}
+volumes:
+  rag-data:
+  vectors:
