@@ -7,7 +7,6 @@ on:
       api: {required: true, type: string}
       frontend: {required: true, type: string}
       alternate_frontend: {required: true, type: string}
-      agent: {required: true, type: string}
       caddy: {required: true, type: string}
       rag: {required: false, type: string}
       qdrant: {required: false, type: string}
@@ -26,13 +25,12 @@ jobs:
         env:
           API: ${{ inputs.api }}
           FRONTEND: ${{ inputs.frontend }}
-          AGENT: ${{ inputs.agent }}
           CADDY: ${{ inputs.caddy }}
           RAG: ${{ inputs.rag }}
           QDRANT: ${{ inputs.qdrant }}
         run: |
-          python3 scripts/package.py --api "$API" --frontend "$FRONTEND" --agent "$AGENT" --caddy "$CADDY" --rag "$RAG" --qdrant "$QDRANT"
-          for image in "$API" "$FRONTEND" "$AGENT" "$CADDY" "$RAG" "$QDRANT"; do
+          python3 scripts/package.py --api "$API" --frontend "$FRONTEND" --caddy "$CADDY" --rag "$RAG" --qdrant "$QDRANT"
+          for image in "$API" "$FRONTEND" "$CADDY" "$RAG" "$QDRANT"; do
             if [ -n "$image" ]; then docker pull --platform linux/amd64 "$image"; fi
           done
           for image in "$API" "$FRONTEND" "$RAG"; do

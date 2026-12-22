@@ -18,8 +18,6 @@ services:
       ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
       AllowedHosts: "geo-alpha.localhost;localhost"
       LocalOrigin: https://geo-alpha.localhost:9443
-      LocalAgents__0__Name: Мой агент
-      LocalAgents__0__Url: https://agent-alpha.localhost:9443
       Rag__Enabled: "false"
     volumes:
       - database:/data
@@ -36,37 +34,14 @@ services:
       interval: 5s
       timeout: 4s
       retries: 10
-  agent:
-    image: ${AGENT_IMAGE:?missing AGENT_IMAGE}
-    logging: *logs
-    entrypoint:
-      - sh
-      - -ec
-      - 'export CYBERCORE_AGENT_PASSWORD="$$(cat /run/secrets/password)"; exec dotnet CyberCore.API.dll'
-    environment:
-      ASPNETCORE_ENVIRONMENT: Production
-      ASPNETCORE_HTTP_PORTS: "8080"
-      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
-      BaseUrl: https://agent-alpha.localhost:9443
-      CYBERCORE_DB_PATH: /app/data/agent.db
-      CYBERCORE_AGENT_NAME: Owner
-      CYBERCORE_AGENT_TYPE: person
-      CYBERCORE_ENABLE_TEST_API: "false"
-      Logging__LogLevel__Default: Warning
-    volumes:
-      - identity:/app/data
-    secrets: [password]
-    networks: [identity]
-    healthcheck: *health
   gateway:
     image: ${CADDY_IMAGE:?missing CADDY_IMAGE}
     logging: *logs
     ports: ["127.0.0.1:9443:9443"]
-    networks: [edge, app, identity]
+    networks: [edge, app]
     depends_on:
       geocontext: {condition: service_healthy}
       frontend: {condition: service_healthy}
-      agent: {condition: service_healthy}
     volumes:
       - ./gateway/Caddyfile:/etc/caddy/Caddyfile:ro
       - tls:/data
@@ -75,16 +50,11 @@ services:
       interval: 5s
       timeout: 4s
       retries: 12
-secrets:
-  password:
-    file: ./.local/password
 networks:
   edge: {}
   app: {internal: true}
-  identity: {internal: true}
 volumes:
   database:
   keys:
   audit:
-  identity:
   tls:

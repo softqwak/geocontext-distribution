@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ROOT / ".local"
 RELEASE = "0.3.0-alpha.1"
 MANIFEST = ROOT / "releases" / RELEASE / "manifest.json"
-BASIC = ("api", "frontend", "agent", "caddy")
+BASIC = ("api", "frontend", "caddy")
 AI = ("rag", "qdrant")
 PIN = re.compile(r"[a-z0-9][a-z0-9._:/-]*/[a-z0-9._-]+:[\w.-]+@sha256:[a-f0-9]{64}", re.ASCII)
 
@@ -68,8 +68,8 @@ def install(ai):
     compose(state, "config", "--quiet")
     compose(state, "pull")
     LOCAL.mkdir(mode=0o700)
-    for name in (["password", "rag_scope_secret"] if ai else ["password"]):
-        path = LOCAL / name
+    if ai:
+        path = LOCAL / "rag_scope_secret"
         with path.open("x", encoding="ascii") as output:
             output.write(secrets.token_hex(32))
         # Bind mount должен читаться контейнером app. Доступ извне ограничивает каталог.

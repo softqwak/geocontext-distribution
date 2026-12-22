@@ -10,7 +10,7 @@
       "rag"
     ],
     "rag": "v1",
-    "agent": "CyberCore v1"
+    "login": "VIEWER-ASSERTION/1"
   },
   "database": {
     "from": "empty",
@@ -28,7 +28,6 @@
   "images": {
     "api": null,
     "frontend": null,
-    "agent": null,
     "caddy": null,
     "rag": null,
     "qdrant": null

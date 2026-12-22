@@ -1,5 +1,6 @@
-"""Только для одноразового чистого стенда. Проверка архива и замены кабинета."""
+"""Сценарий чистой установки альфа-узла. Требует одноразовое окружение и openssl."""
 import base64
+import hashlib
 import http.client
 import json
 from pathlib import Path
@@ -7,11 +8,14 @@ import socket
 import ssl
 import subprocess
 import sys
+import tempfile
+import time
 from urllib.parse import parse_qs, urlsplit
+import uuid
 
 GEO = "geo-alpha.localhost"
-AGENT = "agent-alpha.localhost"
 PORT = 9443
+AGENT = "https://valentinkuzichev.hub.cybercore-hub.ru"
 
 
 def command(*args):
@@ -48,25 +52,80 @@ def client():
     return send
 
 
+def der_signature(der):
+    index = 1
+    length = der[index]
+    index += 1
+    if length & 0x80:
+        size = length & 0x7f
+        index += size
+    values = []
+    for _ in range(2):
+        if der[index] != 0x02:
+            raise ValueError("Некорректная подпись ECDSA")
+        index += 1
+        size = der[index]
+        index += 1
+        if size & 0x80:
+            count = size & 0x7f
+            size = int.from_bytes(der[index:index + count], "big")
+            index += count
+        values.append(int.from_bytes(der[index:index + size], "big"))
+        index += size
+    return b"".join(value.to_bytes(32, "big") for value in values)
+
+
+def b64url(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
 def login(send):
-    agent = f"https://{AGENT}:{PORT}"
-    assert send(GEO, "/api/v1/session/agents")["items"][0]["url"] == agent
-    did = send(AGENT, "/api/agents")["items"][0]["did"]
-    send(AGENT, "/api/auth/login", data={"did": did, "password": Path(".local/password").read_text().strip()})
-    link = urlsplit(send(GEO, "/auth/start", data={"agent": agent})["url"])
-    assert link.hostname == AGENT and link.port == PORT
-    result = send(AGENT, link.path + "?" + link.query, 302)
-    assert result.hostname == GEO and result.port == PORT and result.fragment.startswith("a=")
-    proof = json.loads(base64.urlsafe_b64decode(result.fragment[2:] + "==="))
-    send(GEO, "/api/geocontext/viewer/session", 204,
-         {"state": parse_qs(result.query)["state"][0], "assertion": proof})
-    assert send(GEO, "/api/auth/me")["subject"] == did
-    assert send(GEO, "/api/v1/session")["demo"] is False
+    with tempfile.TemporaryDirectory() as folder:
+        key = Path(folder) / "agent.pem"
+        subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(key)],
+                       check=True)
+        public = subprocess.check_output(["openssl", "pkey", "-in", str(key), "-pubout", "-outform", "DER"])
+        did = "did:cybercore:" + b64url(public)
+        started = send(GEO, "/auth/start", data={"agent": AGENT})
+        link = urlsplit(started["url"])
+        query = parse_qs(link.query)
+        if link.netloc != urlsplit(AGENT).netloc or query["path"][0] != "/api/geocontext/viewer/session":
+            raise RuntimeError("Неожиданный адрес входа")
+        state = parse_qs(urlsplit(query["url"][0]).query)["state"][0]
+        timestamp = int(time.time())
+        nonce = uuid.uuid4().hex
+        payload = "\n".join((
+            "VIEWER-ASSERTION/1",
+            "aud=" + query["aud"][0],
+            "subject=" + did,
+            "expires=" + str(timestamp + 60),
+            "principalPresent=true",
+            "principalType=person",
+        )).encode("utf-8")
+        digest = hashlib.sha256(payload).hexdigest()
+        canonical = "\n".join(("POST", query["path"][0], digest, str(timestamp), nonce)).encode("utf-8")
+        der = subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(key)],
+                             input=canonical, check=True, capture_output=True).stdout
+        assertion = {
+            "agentDid": did,
+            "timestamp": timestamp,
+            "nonce": nonce,
+            "signature": base64.b64encode(der_signature(der)).decode("ascii"),
+            "payload": base64.b64encode(payload).decode("ascii"),
+        }
+        send(GEO, "/api/geocontext/viewer/session", 204, {"state": state, "assertion": assertion})
+    if send(GEO, "/api/auth/me")["subject"] != did:
+        raise RuntimeError("Вход не подтверждён")
+    if send(GEO, "/api/v1/session")["demo"] is not False:
+        raise RuntimeError("Ожидался реальный сеанс")
 
 
 def main(frontend):
     command("install")
+    if Path(".local/password").exists():
+        raise RuntimeError("В установке без агента не должно быть пароля")
     send = client()
+    send(GEO, "/api/v1/session", 401)
     login(send)
     identity = send(GEO, "/api/auth/me")
     content = b"GeoContext release check"

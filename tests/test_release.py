@@ -26,7 +26,7 @@ class ReleaseTests(unittest.TestCase):
         for ai in (False, True):
             model = json.loads(node.compose(dict(self.state, ai=ai), "config", "--format", "json", capture=True))
             services = model["services"]
-            expected = {"frontend", "gateway", "agent", "geocontext"}
+            expected = {"frontend", "gateway", "geocontext"}
             if ai:
                 expected.update(["rag", "rag-relay", "qdrant"])
                 self.assertTrue(model["networks"]["rag"]["internal"])
@@ -36,6 +36,9 @@ class ReleaseTests(unittest.TestCase):
                 self.assertTrue(next(v for v in services["rag"]["volumes"] if v["target"] == "/originals")["read_only"])
             self.assertEqual(expected, set(services))
             self.assertEqual(str(ai).lower(), services["geocontext"]["environment"]["Rag__Enabled"])
+            self.assertFalse(any(key.startswith("LocalAgents") for key in services["geocontext"]["environment"]))
+            self.assertNotIn("identity", model["networks"])
+            self.assertNotIn("identity", model["volumes"])
             for name, service in services.items():
                 self.assertNotIn("build", service)
                 self.assertRegex(service["image"], node.PIN)
@@ -78,16 +81,26 @@ class ReleaseTests(unittest.TestCase):
                     patch.object(subprocess, "check_output", return_value=""), \
                     patch.object(node, "compose") as compose:
                 node.install(True)
-                password = (node.LOCAL / "password").read_bytes()
                 scope = (node.LOCAL / "rag_scope_secret").read_bytes()
-                self.assertTrue(len(password) == 64 and password != scope)
+                self.assertEqual(64, len(scope))
+                self.assertFalse((node.LOCAL / "password").exists())
                 with self.assertRaises(ValueError):
                     node.install(True)
                 compose.reset_mock()
                 node.start(json.loads((node.LOCAL / "state.json").read_text(encoding="utf-8")))
                 self.assertIn("never", compose.call_args_list[0].args)
-                self.assertTrue((node.LOCAL / "password").read_bytes() == password)
                 self.assertTrue((node.LOCAL / "rag_scope_secret").read_bytes() == scope)
+
+    def test_basic_install_creates_no_secrets(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            manifest = root / "manifest.json"
+            manifest.write_text(json.dumps(self.state), encoding="utf-8")
+            with patch.object(node, "MANIFEST", manifest), patch.object(node, "LOCAL", root / ".local"), \
+                    patch.object(subprocess, "check_output", return_value=""), \
+                    patch.object(node, "compose"):
+                node.install(False)
+                self.assertEqual(["state.json"], sorted(p.name for p in node.LOCAL.iterdir()))
 
     def test_no_implicit_publisher_change(self):
         with patch.object(node, "compose") as compose:

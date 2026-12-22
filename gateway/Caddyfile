@@ -110,11 +110,3 @@ https://geo-alpha.localhost:9443 {
     import edge
     import app
 }
-
-https://agent-alpha.localhost:9443 {
-    tls internal
-    import edge
-    reverse_proxy agent:8080 {
-        import upstream
-    }
-}
