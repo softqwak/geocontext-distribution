@@ -39,6 +39,8 @@
 | standard | подготовлены (`--standard`, `compose.standard.yaml`, `gateway/Caddyfile.standard`, `node.py`) | требуется закреплённый образ `agent` (версия агента с `VIEWER-ASSERTION/2`) | нет | проверяются конфигурация, сборка compose и синтаксис Caddyfile; сквозная установка с реальным образом агента и внешний вход на production не подтверждены |
 | standard-ai | подготовлены (`--standard-ai`, те же файлы + minimal-ai) | требуются все образы standard и minimal-ai | нет | то же: конфигурация проверена, сквозной сценарий с агентом и RAG не проверялся |
 
+Для сценария «другу нужен только агент» есть отдельный компактный набор `scripts/friend_agent.py` (Windows + PowerShell + Docker Desktop, без Python на компьютере друга): он собирает `dist/geocontext-agent-<slug>.zip` с контейнерами `agent` и Caddy, уникальным адресом `agent-<slug>.geo-alpha.localhost`, автоматической регистрацией `app.geocontext.ru` и одним скриптом запуска `start.cmd`/`start.ps1`. Подробности — в корневом `README.md`.
+
 Иными словами, **standard и standard-ai пока не являются выпущенными версиями продукта** — это подготовленные профили поставки. Чтобы получить такой архив, издатель должен:
 
 1. опубликовать образ агента Cybercore с поддержкой `VIEWER-ASSERTION/2` (ветка разработки агента) и закрепить его по digest;

@@ -1,1 +1,2 @@
 * text=auto eol=lf
+dist/geocontext-agent-friend.zip filter=lfs diff=lfs merge=lfs -text

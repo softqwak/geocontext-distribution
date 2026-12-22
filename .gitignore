@@ -6,4 +6,6 @@
 *.db*
 *.log
 __pycache__/
-dist/
+dist/*
+!dist/geocontext-agent-friend.zip
+!dist/geocontext-agent-friend.zip.sha256
