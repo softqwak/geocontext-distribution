@@ -191,14 +191,42 @@ function Invoke-Curl {
     return ($output -join "`n")
 }
 
+function Test-PortFree([int]$Candidate) {
+    $listener = $null
+    try {
+        $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $Candidate)
+        $listener.Start()
+        return $true
+    } catch {
+        return $false
+    } finally {
+        if ($listener) { $listener.Stop() }
+    }
+}
+
+function Find-FreePort([int]$StartPort) {
+    $limit = [Math]::Min($StartPort + 200, 65535)
+    for ($candidate = $StartPort; $candidate -le $limit; $candidate++) {
+        if (Test-PortFree $candidate) { return $candidate }
+    }
+    throw "Не найден свободный локальный порт рядом с $StartPort."
+}
+
+function Stop-ProjectContainers {
+    $ids = & docker ps -aq --filter "label=com.docker.compose.project=$Project" 2>$null
+    foreach ($id in @($ids)) {
+        if ($id) { & docker rm -f $id *> $null }
+    }
+    & docker network rm "${Project}_backend" *> $null
+}
+
 try {
     $manifestPath = Join-Path $kitDir 'manifest.json'
     if (-not (Test-Path $manifestPath)) { throw 'Не найден manifest.json рядом со скриптом.' }
     $manifest = Get-Content -Raw -Encoding UTF8 $manifestPath | ConvertFrom-Json
 
     $hostName = [string]$manifest.agentHost
-    $port = [int]$manifest.port
-    $origin = [string]$manifest.origin
+    $manifestPort = [int]$manifest.port
     $agentName = [string]$manifest.agentName
     $agentImage = [string]$manifest.agentImage
     $caddyImage = [string]$manifest.caddyImage
@@ -230,6 +258,19 @@ try {
         [System.IO.File]::WriteAllText($passwordPath, $password + "`n", (New-Object System.Text.ASCIIEncoding))
     }
 
+    $portFile = Join-Path $localDir 'port'
+    $credentialsPath = Join-Path $localDir 'credentials.txt'
+    $hadCredentials = Test-Path $credentialsPath
+    $port = $manifestPort
+    if (Test-Path $portFile) {
+        $stored = 0
+        $storedText = (Get-Content -Raw -Encoding ASCII $portFile).Trim()
+        if ([int]::TryParse($storedText, [ref]$stored) -and $stored -ge 1 -and $stored -le 65535) {
+            $port = $stored
+        }
+    }
+    $origin = "https://${hostName}:${port}"
+
     $env:AGENT_IMAGE = $agentImage
     $env:CADDY_IMAGE = $caddyImage
     $env:AGENT_ORIGIN = $origin
@@ -237,6 +278,25 @@ try {
     $env:AGENT_PASSWORD = $password
     $env:AGENT_HOST = $hostName
     $env:AGENT_PORT = [string]$port
+
+    if (-not $hadCredentials) {
+        # Неудачный/прерванный первый запуск: убираем старые контейнеры этого набора
+        # и выбираем свободный порт до создания агента, чтобы адрес и DID не менялись.
+        Stop-ProjectContainers
+        if (-not (Test-PortFree $port)) {
+            $busyPort = $port
+            $port = Find-FreePort ($port + 1)
+            Write-Host ("Порт $busyPort занят другой программой, выбран свободный порт $port.") -ForegroundColor Yellow
+            $origin = "https://${hostName}:${port}"
+            $env:AGENT_ORIGIN = $origin
+            $env:AGENT_PORT = [string]$port
+            $agentData = Join-Path $kitDir 'data\agent'
+            if (Test-Path $agentData) {
+                Get-ChildItem -Path $agentData -Force | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+    [System.IO.File]::WriteAllText($portFile, [string]$port + "`n", (New-Object System.Text.ASCIIEncoding))
 
     $bundled = Join-Path $kitDir 'images\agent.tar.gz'
     if (Test-Path $bundled) {
@@ -258,8 +318,34 @@ try {
     }
 
     Show-Step 'Запуск локального агента и HTTPS-шлюза'
-    & docker compose -p $Project -f compose.yaml up -d --pull never
-    if ($LASTEXITCODE -ne 0) { throw 'docker compose up завершился с ошибкой.' }
+    $started = $false
+    for ($attempt = 0; $attempt -lt 10; $attempt++) {
+        $upOut = & docker compose -p $Project -f compose.yaml up -d --pull never 2>&1
+        if ($LASTEXITCODE -eq 0) { $started = $true; break }
+        $upText = ($upOut | Out-String)
+        Write-Host $upText
+        $portBusy = $upText -match 'port is already allocated|address already in use|failed to bind|Bind for'
+        if ($portBusy -and -not $hadCredentials -and $attempt -lt 9) {
+            Stop-ProjectContainers
+            $busyPort = $port
+            $port = Find-FreePort ($port + 1)
+            Write-Host ("Порт $busyPort занят, пробуем свободный порт $port.") -ForegroundColor Yellow
+            $origin = "https://${hostName}:${port}"
+            $env:AGENT_ORIGIN = $origin
+            $env:AGENT_PORT = [string]$port
+            [System.IO.File]::WriteAllText($portFile, [string]$port + "`n", (New-Object System.Text.ASCIIEncoding))
+            $agentData = Join-Path $kitDir 'data\agent'
+            if (Test-Path $agentData) {
+                Get-ChildItem -Path $agentData -Force | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            continue
+        }
+        if ($portBusy) {
+            throw "Порт $port уже занят другой программой. Закройте её и запустите start.cmd ещё раз. После выдачи учётных данных порт менять нельзя без повторного добавления агента владельцем."
+        }
+        throw 'docker compose up завершился с ошибкой. Смотрите сообщение выше.'
+    }
+    if (-not $started) { throw 'Не удалось подобрать свободный порт для шлюза.' }
 
     $rootCert = Join-Path $kitDir 'root.crt'
     if (Test-Path $rootCert) { Remove-Item $rootCert -Force }
@@ -420,7 +506,8 @@ README = """Геоконтекст: локальный агент Cybercore дл
    выполнения) либо сам start.ps1 из PowerShell.
 3. Скрипт сам загрузит/поднимет агента и HTTPS-шлюз, добавит корневой
    сертификат в доверенные текущего пользователя и зарегистрирует
-   доверенный сервис app.geocontext.ru.
+   доверенный сервис app.geocontext.ru. Если порт 9443 занят, скрипт
+   автоматически выберет свободный порт рядом и запомнит его в .local\\port.
 4. Скопируйте владельцу app.geocontext.ru адрес агента и DID из вывода
    скрипта (или из .local\\credentials.txt). Пароль никому не передавайте.
 5. После подтверждения владельцем откройте https://app.geocontext.ru/login,

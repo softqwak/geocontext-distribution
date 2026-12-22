@@ -42,6 +42,8 @@ class FriendAgentTests(unittest.TestCase):
                 self.assertFalse(manifest["bundledAgentImage"])
                 ps1 = bundle.read(prefix + "start.ps1")
                 self.assertTrue(ps1.startswith(b"\xef\xbb\xbf"))
+                self.assertIn(b"Find-FreePort", ps1)
+                self.assertIn(b"Stop-ProjectContainers", ps1)
                 self.assertFalse((prefix + "images/agent.tar.gz") in names)
 
     def test_rejects_owner_host_and_bad_values(self):
